@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Riwayat Sensor — SIRAMLI V2</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+  table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+  th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid rgba(128,128,128,.25); }
+  th { font-weight: 600; }
+  .bar { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:14px; }
+  select, button { font: inherit; padding: 6px 10px; }
+  .scroll { overflow-x: auto; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="all">
+      <div class="brand-eyebrow">BRMP · Riwayat tersimpan tiap 5 menit</div>
+      <h1>Riwayat<span> Sensor</span></h1>
+    </div>
+    <div class="clock-block"><a href="/" style="color:inherit;">← Kembali ke dashboard</a></div>
+  </header>
+
+  <div class="card">
+    <div class="bar">
+      <label>Tampilkan
+        <select id="limit">
+          <option value="50">50 data terakhir</option>
+          <option value="100" selected>100 data terakhir</option>
+          <option value="500">500 data terakhir</option>
+          <option value="1000">1000 data terakhir</option>
+        </select>
+      </label>
+      <button id="reload" type="button">Muat ulang</button>
+      <span id="info"></span>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Waktu</th><th>Device</th><th>Tanah (%)</th><th>Udara (%)</th><th>Suhu (°C)</th></tr></thead>
+        <tbody id="rows"><tr><td colspan="5">Memuat...</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+<script>
+  const rowsEl = document.getElementById('rows');
+  const infoEl = document.getElementById('info');
+  async function load() {
+    infoEl.textContent = 'Memuat...';
+    try {
+      const r = await fetch('/api/history?limit=' + document.getElementById('limit').value, { cache: 'no-store' });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || r.status);
+      rowsEl.innerHTML = d.rows.length ? '' : '<tr><td colspan="5">Belum ada data tersimpan.</td></tr>';
+      for (const x of d.rows) {
+        const tr = document.createElement('tr');
+        const cells = [
+          new Date(x.created_at).toLocaleString('id-ID'),
+          x.device_id,
+          Number(x.soil_moisture).toFixed(0),
+          Number(x.humidity).toFixed(1),
+          Number(x.temperature).toFixed(1),
+        ];
+        cells.forEach((c) => { const td = document.createElement('td'); td.textContent = c; tr.appendChild(td); });
+        rowsEl.appendChild(tr);
+      }
+      infoEl.textContent = d.count + ' baris';
+    } catch (e) {
+      rowsEl.innerHTML = '<tr><td colspan="5">Gagal memuat: ' + String(e.message).replace(/</g,'&lt;') + '</td></tr>';
+      infoEl.textContent = '';
+    }
+  }
+  document.getElementById('reload').addEventListener('click', load);
+  document.getElementById('limit').addEventListener('change', load);
+  load();
+</script>
+</body>
+</html>

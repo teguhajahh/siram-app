@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Panel Kontrol Irigasi — SIRAMLI V2</title>
 <link rel = "stylesheet" href="styles.css">
-<script src="/socket.io/socket.io.js"></script>
 
 <style>
   .voice-control {
@@ -67,6 +66,7 @@
     <div class="clock-block">
       <div class="clock-time" id="jam">--:--:--</div>
       <div class="clock-date" id="tanggal">-- --- ----</div>
+      <a href="/history.html" style="font-size:.8rem;opacity:.7;color:inherit;">Lihat riwayat data →</a>
     </div>
   </header>
 
@@ -204,7 +204,87 @@
   setInterval(updateClock, 1000);
 
   // ===== Koneksi Socket.io =====
-  const socket = io();
+  // ===== Pengganti Socket.io: polling ke /api/* =====
+  // Vercel itu serverless (tidak bisa koneksi realtime yang menyala terus),
+  // jadi dashboard "bertanya" ke server secara berkala. Objek `socket` ini
+  // sengaja meniru .on() dan .emit() supaya sisa kode di bawah tidak berubah.
+  const SENSOR_POLL_MS = 10000;  // baca data live sensor (pesan retained di broker MQTT)
+  const RELAY_POLL_MS  = 10000;  // baca status pompa & jadwal dari broker MQTT
+
+  const socket = (() => {
+    const handlers = {};
+    const on = (ev, fn) => { (handlers[ev] ||= []).push(fn); };
+    const fire = (ev, data) => (handlers[ev] || []).forEach((fn) => fn(data));
+
+    let online = null, lastStale = null, lastRelay = null, lastSchedule = null;
+    let holdRelayUntil = 0;
+
+    function setOnline(v) {
+      if (v === online) return;
+      online = v;
+      fire(v ? 'connect' : 'disconnect');
+    }
+
+    async function pollSensor() {
+      if (document.hidden) return;
+      try {
+        const r = await fetch('/api/sensor', { cache: 'no-store' });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const d = await r.json();
+        setOnline(true);
+        if (d.data) fire('sensorData', d.data);
+        if (d.stale !== lastStale) { lastStale = d.stale; fire('sensorStale', { stale: d.stale }); }
+      } catch { setOnline(false); }
+    }
+
+    async function pollRelay(force = false) {
+      if (document.hidden && !force) return;
+      if (!force && Date.now() < holdRelayUntil) return; // lagi nunggu konfirmasi perintah
+      try {
+        const r = await fetch('/api/relay', { cache: 'no-store' });
+        if (!r.ok) return;
+        const d = await r.json();
+        if (d.status) {
+          const j = JSON.stringify(d.status);
+          if (force || j !== lastRelay) { lastRelay = j; fire('relayStatus', d.status); }
+        }
+        if (d.schedule) {
+          const j = JSON.stringify(d.schedule);
+          if (force || j !== lastSchedule) { lastSchedule = j; fire('scheduleStatus', d.schedule); }
+        }
+      } catch { /* coba lagi di siklus berikutnya */ }
+    }
+
+    async function post(url, body) {
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+    }
+
+    function emit(ev, payload) {
+      if (ev === 'controlRelay') {
+        holdRelayUntil = Date.now() + 4000;
+        post('/api/relay', payload).catch(() => {});
+        setTimeout(() => pollRelay(true), 1500);  // tunggu ESP1 balas status
+        setTimeout(() => pollRelay(true), 3500);  // cek sekali lagi kalau telat
+      } else if (ev === 'updateSchedule') {
+        post('/api/schedule', payload).catch(() => {});
+        setTimeout(() => pollRelay(true), 1500);
+      }
+    }
+
+    pollSensor(); pollRelay(true);
+    setInterval(pollSensor, SENSOR_POLL_MS);
+    setInterval(pollRelay, RELAY_POLL_MS);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) { pollSensor(); pollRelay(true); }
+    });
+
+    return { on, emit };
+  })();
 
   // ===== LOADING GATE =====
   let hasSensorData = false;
