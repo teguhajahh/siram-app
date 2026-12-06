@@ -1,13 +1,5 @@
 {
   "functions": {
-    "api/*.js": {
-      "maxDuration": 15
-    }
-  },
-  "rewrites": [
-    {
-      "source": "/",
-      "destination": "/public/index.html"
-    }
-  ]
+    "api/*.js": { "maxDuration": 15 }
+  }
 }
