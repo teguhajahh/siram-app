@@ -32,7 +32,11 @@ export default async function handler(req, res) {
       if (typeof pompa_air !== 'boolean') {
         return res.status(400).json({ error: 'pompa_air harus boolean' });
       }
-      await withMqtt((client) => client.publishAsync(T.control, JSON.stringify({ pompa_air })));
+      // qos 1: publishAsync baru selesai setelah broker membalas PUBACK (tanda terima),
+      // jadi kalau pesan tidak sampai broker, hasilnya error 502, bukan sukses palsu.
+      await withMqtt((client) =>
+        client.publishAsync(T.control, JSON.stringify({ pompa_air }), { qos: 1 })
+      );
       return res.status(200).json({ ok: true });
     }
 
